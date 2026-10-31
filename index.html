@@ -1000,6 +1000,7 @@
           <button class="menu-btn" id="openAppearanceBtn">Theme &amp; wallpaper</button>
           <button class="menu-btn" id="changeAvatarBtn">Change profile photo</button>
           <button class="menu-btn remove" id="removeAvatarBtn" style="display:none;">Remove photo</button>
+          <button class="menu-btn" id="openBroadcastBtn" style="display:none;">Broadcast to everyone</button>
           <button class="menu-btn" id="refreshAppBtn">Refresh app (get latest)</button>
           <button class="signout-btn" id="signOutBtn">Sign out</button>
           <div class="app-version" id="appVersion"></div>
@@ -1230,6 +1231,19 @@
 <div class="st-reply" id="stvReplyWrap" style="display:none;">
   <input id="stvReplyInput" type="text" maxlength="300" placeholder="Reply to this status…">
   <button id="stvReplySend" type="button">Reply</button>
+</div>
+
+<div id="broadcastOverlay" class="modal-overlay">
+  <div class="modal">
+    <h3>Broadcast</h3>
+    <p class="modal-sub">This message goes to every person in your contacts, as a separate encrypted chat with each one.</p>
+    <textarea class="modal-input" id="broadcastText" rows="4" maxlength="2000" placeholder="Write the update…" style="resize:vertical;"></textarea>
+    <div class="backup-msg" id="broadcastMsg"></div>
+    <div class="modal-actions">
+      <button class="modal-btn ghost" id="broadcastCancel">Cancel</button>
+      <button class="modal-btn solid" id="broadcastSend">Send to all</button>
+    </div>
+  </div>
 </div>
 
 <div id="backupOverlay" class="modal-overlay">
@@ -2374,6 +2388,53 @@
     }).catch(err => console.warn('official account auto-add skipped', err));
   }
 
+  // ---- Broadcast: only the official @thread account sees this. Sends one encrypted message to each contact. ----
+  const broadcastOverlay = document.getElementById('broadcastOverlay');
+  const broadcastText = document.getElementById('broadcastText');
+  const broadcastMsg = document.getElementById('broadcastMsg');
+  const broadcastSend = document.getElementById('broadcastSend');
+  function refreshBroadcastBtn(){
+    document.getElementById('openBroadcastBtn').style.display = (myProfile && myProfile.username === OFFICIAL_USERNAME) ? '' : 'none';
+  }
+  document.getElementById('openBroadcastBtn').addEventListener('click', () => {
+    accountMenu.classList.remove('open');
+    broadcastMsg.className = 'backup-msg';
+    broadcastOverlay.classList.add('open');
+    setTimeout(() => broadcastText.focus(), 60);
+  });
+  document.getElementById('broadcastCancel').addEventListener('click', () => broadcastOverlay.classList.remove('open'));
+  broadcastSend.addEventListener('click', () => {
+    const text = broadcastText.value.trim();
+    const show = (t, ok) => { broadcastMsg.textContent = t; broadcastMsg.className = 'backup-msg show ' + (ok ? 'ok' : 'bad'); };
+    if(!text){ show('Write something first.', false); return; }
+    const uids = Object.keys(users);
+    if(!uids.length){ show('No contacts yet.', false); return; }
+    if(!confirm('Send this to ' + uids.length + ' people?')) return;
+    broadcastSend.disabled = true;
+    show('Sending to ' + uids.length + '…', true);
+    let sent = 0, failed = 0;
+    const jobs = uids.map(uid => {
+      const chatId = chatIdFor(myUid, uid);
+      return encryptForContact(uid, text).then(encText => {
+        if(!encText){ failed++; return; }
+        const payload = { senderId: myUid, createdAt: FieldValue.serverTimestamp(), encText: encText };
+        if(myPublicJwk && contactPubJwkCache[uid]) payload.encKeys = { s: myPublicJwk, r: contactPubJwkCache[uid] };
+        return db.collection('chats').doc(chatId).collection('messages').add(payload)
+          .then(() => { sent++; })
+          .catch(() => { failed++; });
+      }).catch(() => { failed++; });
+    });
+    Promise.all(jobs).then(() => {
+      broadcastSend.disabled = false;
+      if(failed === 0){
+        broadcastText.value = '';
+        show('Sent to ' + sent + ' people.', true);
+      } else {
+        show('Sent to ' + sent + ', failed for ' + failed + '. Try again.', false);
+      }
+    });
+  });
+
   // ---- Backup reminder: shown after sign-in until this account has a backup ----
   const backupNudge = document.getElementById('backupNudge');
   function checkBackupNudge(){
@@ -2856,6 +2917,7 @@
     touchPresence();
     checkBackupNudge();
     ensureOfficialContact();
+    refreshBroadcastBtn();
     statusTicker = setInterval(() => { touchPresence(); renderList(); if(currentChatUid) renderHeadStatus(); }, 25000);
     document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') touchPresence(); });
 
