@@ -1,4 +1,4 @@
-const CACHE_NAME = 'thread-cache-v43';
+const CACHE_NAME = 'thread-cache-v45';
 const PRECACHE_URLS = [
   './index.html',
   './manifest.json',
@@ -50,6 +50,23 @@ self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+// Tapping a notification opens the app and, for a message, jumps to that chat.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const client = list.find((c) => 'focus' in c);
+      if (client) {
+        return client.focus().then((c) => {
+          if (data.contactUid) c.postMessage({ type: 'OPEN_CHAT', uid: data.contactUid });
+        });
+      }
+      return self.clients.openWindow('./');
+    })
+  );
 });
 
 // Use the saved copy if there is one; otherwise fetch it and save it for next time.

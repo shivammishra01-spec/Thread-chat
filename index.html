@@ -99,6 +99,19 @@
     box-shadow: 0 2px 10px rgba(0,0,0,.25);
   }
   .offline-banner.show{ display:flex; }
+  /* Gentle reminder to create a chat backup (shown until a backup exists) */
+  .backup-nudge{
+    position:fixed; left:12px; right:12px; bottom:calc(84px + env(safe-area-inset-bottom));
+    z-index:180; display:none; align-items:center; gap:10px;
+    background: var(--panel-2); border:1px solid var(--amber-dim);
+    border-radius:14px; padding:11px 12px;
+    box-shadow: 0 10px 26px rgba(0,0,0,.35);
+  }
+  .backup-nudge.show{ display:flex; }
+  .backup-nudge .bn-text{ flex:1; min-width:0; font-size:12.8px; line-height:1.4; color: var(--ink); }
+  .backup-nudge button{ border:none; border-radius:8px; padding:7px 11px; font-size:12.5px; font-weight:700; cursor:pointer; font-family:inherit; }
+  .backup-nudge .bn-go{ background: var(--amber); color:#221900; }
+  .backup-nudge .bn-later{ background:none; color: var(--ink-dim); }
   .update-banner.show ~ .offline-banner{ top:42px; }
   html,body{ height:100%; }
   body{
@@ -645,6 +658,10 @@
   .st-color.active{ border-color: var(--ink); }
   .st-viewer{ position:fixed; inset:0; background:#000; z-index:240; display:none; flex-direction:column; color:#fff; user-select:none; -webkit-user-select:none; }
   .st-viewer.open{ display:flex; }
+  .st-reply{ position:absolute; left:0; right:0; bottom:0; z-index:4; display:flex; gap:8px; align-items:center; padding:10px 12px calc(12px + env(safe-area-inset-bottom)); background: rgba(0,0,0,.5); }
+  .st-reply input{ flex:1; min-width:0; background: rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.25); color:#fff; border-radius:20px; padding:10px 14px; font-size:14px; outline:none; font-family:inherit; }
+  .st-reply input::placeholder{ color: rgba(255,255,255,.7); }
+  .st-reply button{ background: var(--amber); color:#221900; border:none; border-radius:999px; padding:10px 14px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; }
   .st-bars{ display:flex; gap:4px; padding:12px 12px 6px; padding-top:max(12px, env(safe-area-inset-top)); position:relative; z-index:3; pointer-events:none; }
   .st-bar{ flex:1; height:3px; border-radius:2px; background: rgba(255,255,255,.3); overflow:hidden; }
   .st-bar i{ display:block; height:100%; width:0; background:#fff; }
@@ -890,6 +907,12 @@
 <div class="update-banner" id="updateBanner">
   <span>A new version is available.</span>
   <button id="updateBannerBtn">Update</button>
+</div>
+
+<div class="backup-nudge" id="backupNudge">
+  <div class="bn-text">Purani chats kho na jayein, isliye Chat backup banayein. Naya phone ya reinstall par ye kaam aayega.</div>
+  <button class="bn-later" id="nudgeLaterBtn">Baad mein</button>
+  <button class="bn-go" id="nudgeOpenBtn">Backup banayein</button>
 </div>
 
 <div class="offline-banner" id="offlineBanner">
@@ -1202,6 +1225,11 @@
     <button class="st-vbtn" id="stvDelete" style="display:none;">Delete</button>
     <button class="st-vbtn" id="stvClose" aria-label="Close">&times;</button>
   </div>
+</div>
+
+<div class="st-reply" id="stvReplyWrap" style="display:none;">
+  <input id="stvReplyInput" type="text" maxlength="300" placeholder="Reply to this status…">
+  <button id="stvReplySend" type="button">Reply</button>
 </div>
 
 <div id="backupOverlay" class="modal-overlay">
@@ -1747,7 +1775,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v43 · 19 Oct 2026';
+  const APP_VERSION = 'v45 · 31 Oct 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -2092,6 +2120,8 @@
     applyAvatar(stvAvatar, uid, (u && u.name) || '', u && u.photo);
     stvName.textContent = isMine ? 'My status' : ((u && u.name) || '');
     stvDelete.style.display = isMine ? '' : 'none';
+    stvReplyWrap.style.display = isMine ? 'none' : 'flex';
+    stvReplyInput.value = '';
     statusViewerEl.classList.add('open');
     showStatusAt(idx);
     stv.raf = requestAnimationFrame(stvTick);
@@ -2157,6 +2187,30 @@
   stvBody.addEventListener('pointerleave', () => { if(stv) stv.paused = false; });
   stvBody.addEventListener('contextmenu', (e) => e.preventDefault());
   document.getElementById('stvClose').addEventListener('click', closeStatusViewer);
+  // Reply to a status: opens that person's chat with the status quoted in the message box.
+  // Nothing is sent until the user presses send in the chat, so they can edit it first.
+  const stvReplyWrap = document.getElementById('stvReplyWrap');
+  const stvReplyInput = document.getElementById('stvReplyInput');
+  stvReplyInput.addEventListener('focus', () => { if(stv) stv.paused = true; });
+  stvReplyInput.addEventListener('blur', () => { if(stv) stv.paused = false; });
+  stvReplyInput.addEventListener('keydown', (e) => { if(e.key === 'Enter') document.getElementById('stvReplySend').click(); });
+  document.getElementById('stvReplySend').addEventListener('click', () => {
+    if(!stv || stv.isMine) return;
+    const text = stvReplyInput.value.trim();
+    if(!text) return;
+    const uid = stv.uid;
+    const s = stv.list[stv.idx];
+    const quote = s && s.type !== 'photo' ? (s.text || '') : '';
+    stvReplyInput.value = '';
+    stvReplyInput.blur();
+    closeStatusViewer();
+    openChat(uid);
+    composerInput.value = (quote ? '↪ "' + quote.slice(0, 80) + '"\n' : '') + text;
+    autoGrow();
+    updateSendState();
+    composerInput.focus();
+  });
+
   stvDelete.addEventListener('click', () => {
     if(!stv || !stv.isMine) return;
     const s = stv.list[stv.idx];
@@ -2303,6 +2357,39 @@
     backupDocRef().delete()
       .then(() => { showBackupMsg('Backup deleted.', true); refreshBackupStatus(); })
       .catch(() => showBackupMsg("Couldn't delete the backup.", false));
+  });
+
+  // ---- Official Thread account (@thread): every user is added to it automatically, so updates reach everyone ----
+  const OFFICIAL_USERNAME = 'thread';
+  function ensureOfficialContact(){
+    if(!myUid || !myProfile || !myProfile.username) return;
+    if(myProfile.username === OFFICIAL_USERNAME) return;
+    lookupUidByUsername(OFFICIAL_USERNAME).then(officialUid => {
+      if(!officialUid || officialUid === myUid || users[officialUid]) return;
+      // Both sides get a contact entry, the same way accepting a request does. merge keeps it safe to repeat.
+      const batch = db.batch();
+      batch.set(db.collection('users').doc(myUid).collection('contacts').doc(officialUid), { addedAt: FieldValue.serverTimestamp() }, { merge: true });
+      batch.set(db.collection('users').doc(officialUid).collection('contacts').doc(myUid), { addedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return batch.commit();
+    }).catch(err => console.warn('official account auto-add skipped', err));
+  }
+
+  // ---- Backup reminder: shown after sign-in until this account has a backup ----
+  const backupNudge = document.getElementById('backupNudge');
+  function checkBackupNudge(){
+    if(!myUid) return;
+    try{ if(sessionStorage.getItem('thread_nudge_dismissed')) return; }catch(e){}
+    backupDocRef().get().then(doc => {
+      if(!doc.exists && myUid) backupNudge.classList.add('show');
+    }).catch(() => {});
+  }
+  document.getElementById('nudgeOpenBtn').addEventListener('click', () => {
+    backupNudge.classList.remove('show');
+    document.getElementById('openBackupBtn').click();
+  });
+  document.getElementById('nudgeLaterBtn').addEventListener('click', () => {
+    backupNudge.classList.remove('show');
+    try{ sessionStorage.setItem('thread_nudge_dismissed', '1'); }catch(e){}
   });
 
   // ---- Appearance: dark / light theme and chat wallpaper (per device) ----
@@ -2767,6 +2854,8 @@
     ensureMyKeyPair().catch(err => console.error('key setup failed', err)).then(() => {
 
     touchPresence();
+    checkBackupNudge();
+    ensureOfficialContact();
     statusTicker = setInterval(() => { touchPresence(); renderList(); if(currentChatUid) renderHeadStatus(); }, 25000);
     document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') touchPresence(); });
 
@@ -2916,10 +3005,47 @@
     if(!('Notification' in window)) { notifyBtn.style.display = 'none'; return; }
     notifyBtn.classList.toggle('notif-on', Notification.permission === 'granted');
   }
+  // Phones (Android Chrome) only show notifications through the service worker,
+  // so this uses registration.showNotification and falls back to the page API on desktop.
+  function showAppNotification(title, opts){
+    if(!('Notification' in window) || Notification.permission !== 'granted') return Promise.resolve(false);
+    const options = Object.assign({ icon: 'icon-192.png', badge: 'icon-192.png' }, opts || {});
+    const viaPage = () => {
+      try{
+        const n = new Notification(title, options);
+        n.onclick = () => {
+          window.focus();
+          if(options.data && options.data.contactUid) openChat(options.data.contactUid);
+          n.close();
+        };
+        return true;
+      }catch(e){ console.error('notification failed', e); return false; }
+    };
+    if(navigator.serviceWorker && navigator.serviceWorker.ready){
+      return navigator.serviceWorker.ready
+        .then(reg => reg.showNotification(title, options).then(() => true))
+        .catch(() => viaPage());
+    }
+    return Promise.resolve(viaPage());
+  }
+  function closeNotificationsByTag(tag){
+    if(!(navigator.serviceWorker && navigator.serviceWorker.ready)) return;
+    navigator.serviceWorker.ready
+      .then(reg => reg.getNotifications({ tag: tag }))
+      .then(list => list.forEach(n => n.close()))
+      .catch(() => {});
+  }
+  // The service worker tells the page which chat to open when a notification is tapped.
+  if(navigator.serviceWorker){
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if(e.data && e.data.type === 'OPEN_CHAT' && e.data.uid){ window.focus(); openChat(e.data.uid); }
+    });
+  }
+
   notifyBtn.addEventListener('click', () => {
     if(!('Notification' in window)) return;
     if(Notification.permission === 'granted'){
-      new Notification('Notifications are on', { body: "You'll be alerted here when the app is open." });
+      showAppNotification('Notifications are on', { body: "You'll be alerted here when the app is open." });
       return;
     }
     Notification.requestPermission().then(() => updateNotifyBtnState());
@@ -2933,14 +3059,12 @@
     if(currentChatUid === contactUid && document.visibilityState === 'visible') return;
     const contact = users[contactUid];
     const name = contact ? contact.name : 'New message';
-    try{
-      const notif = new Notification(name, { body: msg.text });
-      notif.onclick = () => {
-        window.focus();
-        openChat(contactUid);
-        notif.close();
-      };
-    } catch(e){ console.error('notification failed', e); }
+    showAppNotification(name, {
+      body: msg.text,
+      tag: 'msg-' + contactUid,
+      renotify: true,
+      data: { contactUid: contactUid }
+    });
   }
 
   function lastReadKey(uid){ return 'thread_lastread_' + myUid + '_' + uid; }
@@ -4441,16 +4565,13 @@
     notifyIncomingCall(call, isGroup);
   }
 
-  let activeCallNotification = null;
+  let activeCallTag = null;
   function notifyIncomingCall(call, isGroup){
     if(!('Notification' in window) || Notification.permission !== 'granted') return;
     const title = isGroup ? (call.hostName + ' + group is calling') : (call.hostName + ' is calling');
     const body = call.type === 'video' ? 'Incoming video call' : 'Incoming voice call';
-    try{
-      const notif = new Notification(title, { body, requireInteraction: true, tag: 'call-' + call.roomId });
-      notif.onclick = () => { window.focus(); notif.close(); };
-      activeCallNotification = notif;
-    } catch(e){ console.error('call notification failed', e); }
+    activeCallTag = 'call-' + call.roomId;
+    showAppNotification(title, { body, requireInteraction: true, tag: activeCallTag });
   }
 
   // ---- Starting a call (1:1 or group) ----
@@ -4774,7 +4895,7 @@
       }
     }
 
-    if(activeCallNotification){ activeCallNotification.close(); activeCallNotification = null; }
+    if(activeCallTag){ closeNotificationsByTag(activeCallTag); activeCallTag = null; }
     if(callTimerInterval){ clearInterval(callTimerInterval); callTimerInterval = null; }
     if(roomDocUnsub){ roomDocUnsub(); roomDocUnsub = null; }
     if(joinedUnsub){ joinedUnsub(); joinedUnsub = null; }
