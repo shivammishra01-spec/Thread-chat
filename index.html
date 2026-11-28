@@ -596,6 +596,7 @@
   .row.them .bubble{ background: var(--panel-2); color: var(--ink); border-bottom-left-radius: 4px; }
   .row.me .bubble{ background: var(--teal); color: #eafff7; border-bottom-right-radius: 4px; }
   .bubble{ position:relative; }
+  .msg-link{ color: inherit; text-decoration: underline; word-break: break-all; }
   .row.has-react{ margin-bottom:20px; }
   .react-chip{ position:absolute; bottom:-13px; right:10px; background: var(--panel); border:1px solid var(--line); border-radius:12px; padding:1px 7px; font-size:12px; line-height:1.5; color: var(--ink); cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.25); white-space:nowrap; }
   .row.them .react-chip{ right:auto; left:10px; }
@@ -1662,6 +1663,14 @@
     d.textContent = s == null ? '' : s;
     return d.innerHTML;
   }
+  // Escape the text, then turn web links into tappable links that open in a new tab.
+  function linkifyText(s){
+    const escaped = escapeHtml(s);
+    return escaped.replace(/((?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]])/gi, (url) => {
+      const href = /^www\./i.test(url) ? 'https://' + url : url;
+      return '<a href="' + href + '" target="_blank" rel="noopener noreferrer" class="msg-link">' + url + '</a>';
+    });
+  }
   function isValidImageDataUrl(s){
     return typeof s === 'string'
       && s.length < 1200000
@@ -1850,7 +1859,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v52 · 28 Nov 2026';
+  const APP_VERSION = 'v53 · 28 Nov 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -3509,12 +3518,12 @@
       if(m.deleted){
         row.innerHTML = `<div class="bubble deleted-bubble">This message was deleted</div>`;
       } else if(m.file || m.fileBroken){
-        const captionHtml = m.text ? `<div class="msg-caption">${escapeHtml(m.text)}</div>` : '';
+        const captionHtml = m.text ? `<div class="msg-caption">${linkifyText(m.text)}</div>` : '';
         row.innerHTML = `<div class="bubble has-file"><div class="file-card"></div>${captionHtml}</div>`;
         longPressState = attachLongPress(row.querySelector('.bubble'), m);
         paintFileCard(row.querySelector('.file-card'), m, longPressState);
       } else if(m.image && isValidImageDataUrl(m.image)){
-        const captionHtml = m.text ? `<div class="msg-caption">${escapeHtml(m.text)}</div>` : '';
+        const captionHtml = m.text ? `<div class="msg-caption">${linkifyText(m.text)}</div>` : '';
         row.innerHTML = `<div class="bubble has-image"><img class="msg-image" alt="Photo">${captionHtml}</div>`;
         const imgEl = row.querySelector('.msg-image');
         imgEl.src = m.image;
@@ -3524,7 +3533,7 @@
           openLightbox(m.image);
         });
       } else {
-        row.innerHTML = `<div class="bubble">${escapeHtml(m.text)}</div>`;
+        row.innerHTML = `<div class="bubble">${linkifyText(m.text)}</div>`;
         attachLongPress(row.querySelector('.bubble'), m);
       }
       row.dataset.mid = m.id;
