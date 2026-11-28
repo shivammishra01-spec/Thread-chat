@@ -1000,7 +1000,7 @@
           <button class="menu-btn" id="openAppearanceBtn">Theme &amp; wallpaper</button>
           <button class="menu-btn" id="changeAvatarBtn">Change profile photo</button>
           <button class="menu-btn remove" id="removeAvatarBtn" style="display:none;">Remove photo</button>
-          <button class="menu-btn" id="openBroadcastBtn" style="display:none;">Broadcast to everyone</button>
+          <button class="menu-btn" id="openBroadcastBtn" style="display:none;">Post to channel</button>
           <button class="menu-btn" id="refreshAppBtn">Refresh app (get latest)</button>
           <button class="signout-btn" id="signOutBtn">Sign out</button>
           <div class="app-version" id="appVersion"></div>
@@ -1235,13 +1235,13 @@
 
 <div id="broadcastOverlay" class="modal-overlay">
   <div class="modal">
-    <h3>Broadcast</h3>
-    <p class="modal-sub">This message goes to every person in your contacts, as a separate encrypted chat with each one.</p>
+    <h3>Post to channel</h3>
+    <p class="modal-sub">This appears once in the Updates tab for everyone who uses Thread. It is not sent as a private chat.</p>
     <textarea class="modal-input" id="broadcastText" rows="4" maxlength="2000" placeholder="Write the update…" style="resize:vertical;"></textarea>
     <div class="backup-msg" id="broadcastMsg"></div>
     <div class="modal-actions">
       <button class="modal-btn ghost" id="broadcastCancel">Cancel</button>
-      <button class="modal-btn solid" id="broadcastSend">Send to all</button>
+      <button class="modal-btn solid" id="broadcastSend">Post</button>
     </div>
   </div>
 </div>
@@ -1789,7 +1789,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v45 · 31 Oct 2026';
+  const APP_VERSION = 'v47 · 28 Nov 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -2388,7 +2388,29 @@
     }).catch(err => console.warn('official account auto-add skipped', err));
   }
 
-  // ---- Broadcast: only the official @thread account sees this. Sends one encrypted message to each contact. ----
+  // ---- Thread channel: posts from the official @thread account, shown in everyone's Updates tab ----
+  const channelPostsRef = () => db.collection('channels').doc('thread').collection('posts');
+  let channelPosts = [];
+  let channelUnsub = null;
+  function startChannelListener(){
+    if(channelUnsub) return;
+    let initialLoad = true;
+    channelUnsub = channelPostsRef().orderBy('createdAt', 'desc').limit(30).onSnapshot(snap => {
+      channelPosts = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
+      if(!initialLoad && Notification.permission === 'granted'){
+        snap.docChanges().forEach(ch => {
+          const p = ch.doc.data();
+          if(ch.type === 'added' && p.senderId !== myUid){
+            showAppNotification('Thread', { body: (p.text || 'New update').slice(0, 140), tag: 'channel-' + ch.doc.id });
+          }
+        });
+      }
+      initialLoad = false;
+      if(currentTab === 'updates' && typeof renderUpdatesView === 'function') renderUpdatesView();
+    }, err => console.warn('channel listener failed', err));
+  }
+
+  // ---- Broadcast: only the official @thread account sees this button. It posts to the channel. ----
   const broadcastOverlay = document.getElementById('broadcastOverlay');
   const broadcastText = document.getElementById('broadcastText');
   const broadcastMsg = document.getElementById('broadcastMsg');
@@ -2407,32 +2429,20 @@
     const text = broadcastText.value.trim();
     const show = (t, ok) => { broadcastMsg.textContent = t; broadcastMsg.className = 'backup-msg show ' + (ok ? 'ok' : 'bad'); };
     if(!text){ show('Write something first.', false); return; }
-    const uids = Object.keys(users);
-    if(!uids.length){ show('No contacts yet.', false); return; }
-    if(!confirm('Send this to ' + uids.length + ' people?')) return;
     broadcastSend.disabled = true;
-    show('Sending to ' + uids.length + '…', true);
-    let sent = 0, failed = 0;
-    const jobs = uids.map(uid => {
-      const chatId = chatIdFor(myUid, uid);
-      return encryptForContact(uid, text).then(encText => {
-        if(!encText){ failed++; return; }
-        const payload = { senderId: myUid, createdAt: FieldValue.serverTimestamp(), encText: encText };
-        if(myPublicJwk && contactPubJwkCache[uid]) payload.encKeys = { s: myPublicJwk, r: contactPubJwkCache[uid] };
-        return db.collection('chats').doc(chatId).collection('messages').add(payload)
-          .then(() => { sent++; })
-          .catch(() => { failed++; });
-      }).catch(() => { failed++; });
-    });
-    Promise.all(jobs).then(() => {
-      broadcastSend.disabled = false;
-      if(failed === 0){
-        broadcastText.value = '';
-        show('Sent to ' + sent + ' people.', true);
-      } else {
-        show('Sent to ' + sent + ', failed for ' + failed + '. Try again.', false);
-      }
-    });
+    show('Posting…', true);
+    channelPostsRef().add({
+      text: text,
+      senderId: myUid,
+      senderName: myProfile ? myProfile.name : 'Thread',
+      createdAt: FieldValue.serverTimestamp()
+    }).then(() => {
+      broadcastText.value = '';
+      show('Posted to the channel.', true);
+    }).catch((err) => {
+      console.error('channel post failed', err);
+      show('Post nahi hua. Firestore rules check karein.', false);
+    }).finally(() => { broadcastSend.disabled = false; });
   });
 
   // ---- Backup reminder: shown after sign-in until this account has a backup ----
@@ -2918,6 +2928,7 @@
     checkBackupNudge();
     ensureOfficialContact();
     refreshBroadcastBtn();
+    startChannelListener();
     statusTicker = setInterval(() => { touchPresence(); renderList(); if(currentChatUid) renderHeadStatus(); }, 25000);
     document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') touchPresence(); });
 
@@ -3043,6 +3054,7 @@
           Promise.all([textP, hasImageP, fileMetaP]).then(([text, hasImage, fmeta]) => {
             const previewText = fmeta ? (fmeta.voice ? ('🎤 Voice message' + (fmeta.dur ? ' (' + fmtDur(fmeta.dur) + ')' : '')) : (fileIcon(fmeta) + ' ' + fmeta.name)) : hasImage ? ('📷 Photo' + (text ? ': ' + text : '')) : (text || '🔒 Unable to decrypt');
             const msg = {
+              id: doc.id,
               text: previewText,
               senderId: d.senderId,
               atMs: d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : Date.now()
@@ -3107,24 +3119,30 @@
   notifyBtn.addEventListener('click', () => {
     if(!('Notification' in window)) return;
     if(Notification.permission === 'granted'){
-      showAppNotification('Notifications are on', { body: "You'll be alerted here when the app is open." });
+      // Only confirm on screen. Sending a real notification here made every tap of the bell show another one.
+      showToast('Notifications are on');
       return;
     }
     Notification.requestPermission().then(() => updateNotifyBtnState());
   });
   updateNotifyBtnState();
 
+  // Each message is notified at most once, even if the listener fires again for the same message.
+  const notifiedMessageIds = new Set();
   function maybeNotify(contactUid, msg){
     if(!('Notification' in window) || Notification.permission !== 'granted') return;
     if(msg.senderId === myUid) return;
     if(myContactMeta[contactUid] && myContactMeta[contactUid].muted) return;
     if(currentChatUid === contactUid && document.visibilityState === 'visible') return;
+    if(msg.id){
+      if(notifiedMessageIds.has(msg.id)) return;
+      notifiedMessageIds.add(msg.id);
+    }
     const contact = users[contactUid];
     const name = contact ? contact.name : 'New message';
     showAppNotification(name, {
       body: msg.text,
       tag: 'msg-' + contactUid,
-      renotify: true,
       data: { contactUid: contactUid }
     });
   }
@@ -4290,6 +4308,23 @@
       const last = mine[mine.length - 1];
       updatesView.appendChild(tvRow(myAv, 'My status', mine.length + (mine.length > 1 ? ' updates' : ' update') + ' · ' + statusTimeLabel(last.t), openMyStatus));
     }
+    if(channelPosts.length){
+      updatesView.appendChild(tvSub('Thread channel'));
+      channelPosts.slice(0, 20).forEach(p => {
+        const card = document.createElement('div');
+        card.style.cssText = 'margin:8px 12px;padding:12px 14px;border-radius:14px;background:var(--panel-2);border:1px solid var(--line);';
+        const meta = document.createElement('div');
+        meta.style.cssText = 'font-size:12px;color:var(--ink-dim);margin-bottom:6px;';
+        const t = p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : Date.now();
+        meta.textContent = (p.senderName || 'Thread') + ' · ' + statusTimeLabel(t);
+        const body = document.createElement('div');
+        body.style.cssText = 'font-size:14.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word;';
+        body.textContent = p.text || '';
+        card.appendChild(meta);
+        card.appendChild(body);
+        updatesView.appendChild(card);
+      });
+    }
     const others = Object.values(users).filter(u => u.id !== myUid && statusRing(u.id));
     const newest = (u) => { const l = activeStatusesOf(u.id); return l.length ? l[l.length - 1].t : 0; };
     const fresh = others.filter(u => statusRing(u.id) === 'new').sort((a, b) => newest(b) - newest(a));
@@ -4632,8 +4667,10 @@
     if(!('Notification' in window) || Notification.permission !== 'granted') return;
     const title = isGroup ? (call.hostName + ' + group is calling') : (call.hostName + ' is calling');
     const body = call.type === 'video' ? 'Incoming video call' : 'Incoming voice call';
-    activeCallTag = 'call-' + call.roomId;
-    showAppNotification(title, { body, requireInteraction: true, tag: activeCallTag });
+    const tag = 'call-' + call.roomId;
+    if(activeCallTag === tag) return;   // already showing this call's notification
+    activeCallTag = tag;
+    showAppNotification(title, { body, requireInteraction: true, tag: tag });
   }
 
   // ---- Starting a call (1:1 or group) ----
