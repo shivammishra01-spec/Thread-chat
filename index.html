@@ -1281,6 +1281,17 @@
   </div>
 </div>
 
+<div id="avPopup" class="logo-pop">
+  <div class="lp-card">
+    <div class="lp-title" id="apTitle"></div>
+    <div class="lp-square" id="apSquare"><div class="lp-big" id="apBig"></div></div>
+    <div class="lp-bar">
+      <button id="apChat" type="button">Open chat</button>
+      <button id="apInfo" type="button">About</button>
+    </div>
+  </div>
+</div>
+
 <div id="channelView" class="channel-view">
   <div class="cv-head">
     <button class="cv-back" id="cvBack" type="button">&#8592;</button>
@@ -1626,6 +1637,8 @@
   // ---- Profile photo helpers ----
   function applyAvatar(el, uid, name, photo, textOverride){
     el.style.background = colorFromString(uid);
+    // Remember who this avatar belongs to, so tapping it can open that person's square photo popup.
+    if(textOverride == null && uid){ el.dataset.uid = uid; el.dataset.name = name || ''; }
     if(photo && isValidImageDataUrl(photo)){
       el.style.backgroundImage = 'url("' + photo + '")';
       el.style.backgroundSize = 'cover';
@@ -1837,7 +1850,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v51 · 28 Nov 2026';
+  const APP_VERSION = 'v52 · 28 Nov 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -2476,6 +2489,44 @@
   logoPopup.addEventListener('click', (e) => { if(e.target === logoPopup) logoPopup.classList.remove('open'); });
   document.getElementById('lpChannel').addEventListener('click', () => { logoPopup.classList.remove('open'); openChannelView(); });
   document.getElementById('lpInfo').addEventListener('click', () => showToast('Official Thread channel. Sirf Thread yahan post karta hai.'));
+
+  // ---- Profile photo popup: tapping any person's avatar shows a square photo, like the channel logo ----
+  const avPopup = document.getElementById('avPopup');
+  const apSquare = document.getElementById('apSquare');
+  const apBig = document.getElementById('apBig');
+  const apTitle = document.getElementById('apTitle');
+  let apUid = null;
+  function openAvatarPopup(uid, name, photo){
+    apUid = uid;
+    apTitle.textContent = name || '';
+    if(photo && isValidImageDataUrl(photo)){
+      apSquare.style.background = 'url("' + photo + '") center/cover no-repeat';
+      apBig.textContent = '';
+    } else {
+      apSquare.style.background = colorFromString(uid);
+      apBig.textContent = initials(name || '?');
+    }
+    document.getElementById('apChat').style.display = (uid === myUid) ? 'none' : '';
+    avPopup.classList.add('open');
+  }
+  avPopup.addEventListener('click', (e) => { if(e.target === avPopup) avPopup.classList.remove('open'); });
+  document.getElementById('apChat').addEventListener('click', () => {
+    avPopup.classList.remove('open');
+    if(apUid && apUid !== myUid) openChat(apUid);
+  });
+  document.getElementById('apInfo').addEventListener('click', () => {
+    showToast(apUid === myUid ? 'Aap (You)' : (apTitle.textContent || ''));
+  });
+  // Capture phase: a tap on an avatar opens the popup only, not the row or chat behind it.
+  document.addEventListener('click', (e) => {
+    const av = e.target.closest ? e.target.closest('.avatar') : null;
+    if(!av || !av.dataset.uid) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const uid = av.dataset.uid;
+    const u = uid === myUid ? myProfile : users[uid];
+    openAvatarPopup(uid, av.dataset.name || (u && u.name) || '', u ? u.photo : '');
+  }, true);
   function channelCard(p){
     const card = document.createElement('div');
     card.className = 'cv-card';
