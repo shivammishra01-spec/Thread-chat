@@ -658,6 +658,21 @@
   .st-color.active{ border-color: var(--ink); }
   .st-viewer{ position:fixed; inset:0; background:#000; z-index:240; display:none; flex-direction:column; color:#fff; user-select:none; -webkit-user-select:none; }
   .st-viewer.open{ display:flex; }
+  /* Thread channel: full-screen feed, like WhatsApp Channels */
+  .channel-view{ position:fixed; inset:0; z-index:150; display:none; flex-direction:column; background: var(--bg, #111); }
+  .channel-view.open{ display:flex; }
+  .cv-head{ display:flex; align-items:center; gap:12px; padding:14px 14px; border-bottom:1px solid var(--line); }
+  .cv-back{ background:none; border:none; color: var(--ink); font-size:22px; cursor:pointer; padding:0 6px; }
+  .cv-title{ font-weight:700; color: var(--ink); font-size:16px; }
+  .cv-title span{ display:block; font-size:12px; font-weight:400; color: var(--ink-dim); }
+  .cv-feed{ flex:1; overflow-y:auto; padding:12px 0; }
+  .cv-card{ margin:8px 12px; padding:12px 14px; border-radius:14px; background: var(--panel-2); border:1px solid var(--line); }
+  .cv-meta{ font-size:12px; color: var(--ink-dim); margin-bottom:6px; }
+  .cv-text{ font-size:14.5px; line-height:1.45; white-space:pre-wrap; word-break:break-word; color: var(--ink); }
+  .cv-foot{ padding:12px; text-align:center; font-size:12.5px; color: var(--ink-dim); border-top:1px solid var(--line); }
+  .cv-compose{ display:flex; gap:8px; align-items:flex-end; padding:10px 12px; border-top:1px solid var(--line); }
+  .cv-compose textarea{ flex:1; resize:none; border-radius:18px; padding:10px 14px; background: var(--panel-2); border:1px solid var(--line); color: var(--ink); font-family:inherit; font-size:14px; outline:none; }
+  .cv-compose button{ background: var(--amber); color:#221900; border:none; border-radius:999px; padding:10px 16px; font-weight:700; cursor:pointer; font-family:inherit; }
   .st-reply{ position:absolute; left:0; right:0; bottom:0; z-index:4; display:flex; gap:8px; align-items:center; padding:10px 12px calc(12px + env(safe-area-inset-bottom)); background: rgba(0,0,0,.5); }
   .st-reply input{ flex:1; min-width:0; background: rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.25); color:#fff; border-radius:20px; padding:10px 14px; font-size:14px; outline:none; font-family:inherit; }
   .st-reply input::placeholder{ color: rgba(255,255,255,.7); }
@@ -1246,6 +1261,19 @@
   </div>
 </div>
 
+<div id="channelView" class="channel-view">
+  <div class="cv-head">
+    <button class="cv-back" id="cvBack" type="button">&#8592;</button>
+    <div class="cv-title">Thread Channel<span>Official updates</span></div>
+  </div>
+  <div class="cv-feed" id="cvFeed"></div>
+  <div class="cv-foot" id="cvFoot">Only Thread can send messages</div>
+  <div class="cv-compose" id="cvCompose" style="display:none;">
+    <textarea id="cvInput" rows="1" maxlength="2000" placeholder="Post an update…"></textarea>
+    <button id="cvSend" type="button">Post</button>
+  </div>
+</div>
+
 <div id="backupOverlay" class="modal-overlay">
   <div class="modal wide">
     <h3>Chat backup</h3>
@@ -1789,7 +1817,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v47 · 28 Nov 2026';
+  const APP_VERSION = 'v48 · 28 Nov 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -2409,6 +2437,59 @@
       if(currentTab === 'updates' && typeof renderUpdatesView === 'function') renderUpdatesView();
     }, err => console.warn('channel listener failed', err));
   }
+
+  // ---- Channel screen: opened from the top of the chat list ----
+  const channelView = document.getElementById('channelView');
+  const cvFeed = document.getElementById('cvFeed');
+  const cvInput = document.getElementById('cvInput');
+  const cvSend = document.getElementById('cvSend');
+  function channelRow(){
+    const av = document.createElement('div');
+    av.className = 'avatar';
+    av.style.cssText = 'background:linear-gradient(135deg,var(--amber),#c97f1f);color:#1a1300;font-weight:700;display:flex;align-items:center;justify-content:center;';
+    av.textContent = 'T';
+    return tvRow(av, 'Thread Channel', 'Official updates', openChannelView);
+  }
+  function channelCard(p){
+    const card = document.createElement('div');
+    card.className = 'cv-card';
+    const meta = document.createElement('div');
+    meta.className = 'cv-meta';
+    const t = p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : Date.now();
+    meta.textContent = (p.senderName || 'Thread') + ' · ' + statusTimeLabel(t);
+    const body = document.createElement('div');
+    body.className = 'cv-text';
+    body.textContent = p.text || '';
+    card.appendChild(meta);
+    card.appendChild(body);
+    return card;
+  }
+  function renderChannelFeed(){
+    cvFeed.innerHTML = '';
+    if(!channelPosts.length){ cvFeed.appendChild(tvEmpty('No updates yet.')); return; }
+    channelPosts.forEach(p => cvFeed.appendChild(channelCard(p)));
+  }
+  function openChannelView(){
+    const isAdmin = !!(myProfile && myProfile.username === OFFICIAL_USERNAME);
+    document.getElementById('cvFoot').style.display = isAdmin ? 'none' : '';
+    document.getElementById('cvCompose').style.display = isAdmin ? 'flex' : 'none';
+    renderChannelFeed();
+    channelView.classList.add('open');
+  }
+  document.getElementById('cvBack').addEventListener('click', () => channelView.classList.remove('open'));
+  cvSend.addEventListener('click', () => {
+    const text = cvInput.value.trim();
+    if(!text) return;
+    cvSend.disabled = true;
+    channelPostsRef().add({
+      text: text,
+      senderId: myUid,
+      senderName: myProfile ? myProfile.name : 'Thread',
+      createdAt: FieldValue.serverTimestamp()
+    }).then(() => { cvInput.value = ''; })
+      .catch((err) => { console.error('channel post failed', err); showToast('Post nahi hua. Firestore rules check karein.'); })
+      .finally(() => { cvSend.disabled = false; });
+  });
 
   // ---- Broadcast: only the official @thread account sees this button. It posts to the channel. ----
   const broadcastOverlay = document.getElementById('broadcastOverlay');
@@ -3164,6 +3245,7 @@
     const others = Object.values(users).filter(u => u.id !== myUid);
 
     threadListEl.innerHTML = '';
+    if(!q && filter !== 'online') threadListEl.appendChild(channelRow());
     const filtered = others.filter(u => {
       if(filter === 'online' && statusOf(u.id) !== 'online') return false;
       if(q && !u.name.toLowerCase().includes(q)) return false;
@@ -3176,11 +3258,11 @@
     });
 
     if(others.length === 0){
-      threadListEl.innerHTML = '<div class="empty-list">You haven\'t added anyone yet. Tap + above and enter a friend\'s username to add them.</div>';
+      threadListEl.insertAdjacentHTML('beforeend', '<div class="empty-list">You haven\'t added anyone yet. Tap + above and enter a friend\'s username to add them.</div>');
       return;
     }
     if(filtered.length === 0){
-      threadListEl.innerHTML = '<div class="empty-list">No matches.</div>';
+      threadListEl.insertAdjacentHTML('beforeend', '<div class="empty-list">No matches.</div>');
       return;
     }
 
