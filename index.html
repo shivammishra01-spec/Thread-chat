@@ -658,6 +658,15 @@
   .st-color.active{ border-color: var(--ink); }
   .st-viewer{ position:fixed; inset:0; background:#000; z-index:240; display:none; flex-direction:column; color:#fff; user-select:none; -webkit-user-select:none; }
   .st-viewer.open{ display:flex; }
+  /* Logo popup: square logo in a card, like a profile photo viewer */
+  .logo-pop{ position:fixed; inset:0; z-index:170; display:none; align-items:center; justify-content:center; background: rgba(0,0,0,.6); }
+  .logo-pop.open{ display:flex; }
+  .lp-card{ width:min(300px, 86vw); background: var(--bg); border-radius:8px; overflow:hidden; box-shadow: 0 16px 40px rgba(0,0,0,.4); }
+  .lp-title{ padding:12px 16px; font-size:16px; font-weight:600; color: var(--ink); background: var(--panel-2); }
+  .lp-square{ aspect-ratio:1 / 1; display:flex; align-items:center; justify-content:center; background: linear-gradient(135deg, var(--amber), #c97f1f); }
+  .lp-big{ font-family:'Space Grotesk','Inter',sans-serif; font-size:140px; font-weight:700; color:#1a1300; line-height:1; }
+  .lp-bar{ display:flex; justify-content:space-around; padding:6px 0; background: var(--bg); border-top:1px solid var(--line); }
+  .lp-bar button{ background:none; border:none; color: var(--amber); font-size:15px; font-weight:600; padding:10px 14px; cursor:pointer; font-family:inherit; }
   /* Thread channel: full-screen feed, like WhatsApp Channels */
   .channel-view{ position:fixed; inset:0; z-index:150; display:none; flex-direction:column; background: var(--bg, #111); }
   .channel-view.open{ display:flex; }
@@ -1261,6 +1270,17 @@
   </div>
 </div>
 
+<div id="logoPopup" class="logo-pop">
+  <div class="lp-card">
+    <div class="lp-title">Thread Channel</div>
+    <div class="lp-square"><div class="lp-big">T</div></div>
+    <div class="lp-bar">
+      <button id="lpChannel" type="button">Open channel</button>
+      <button id="lpInfo" type="button">About</button>
+    </div>
+  </div>
+</div>
+
 <div id="channelView" class="channel-view">
   <div class="cv-head">
     <button class="cv-back" id="cvBack" type="button">&#8592;</button>
@@ -1817,7 +1837,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v50 · 28 Nov 2026';
+  const APP_VERSION = 'v51 · 28 Nov 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -2450,7 +2470,12 @@
     av.textContent = 'T';
     return tvRow(av, 'Thread Channel', 'Official updates', openChannelView);
   }
-  document.getElementById('brandLogo').addEventListener('click', openChannelView);
+  // Tapping the logo opens a square logo popup (like a profile photo viewer), with channel and info buttons.
+  const logoPopup = document.getElementById('logoPopup');
+  document.getElementById('brandLogo').addEventListener('click', () => logoPopup.classList.add('open'));
+  logoPopup.addEventListener('click', (e) => { if(e.target === logoPopup) logoPopup.classList.remove('open'); });
+  document.getElementById('lpChannel').addEventListener('click', () => { logoPopup.classList.remove('open'); openChannelView(); });
+  document.getElementById('lpInfo').addEventListener('click', () => showToast('Official Thread channel. Sirf Thread yahan post karta hai.'));
   function channelCard(p){
     const card = document.createElement('div');
     card.className = 'cv-card';
