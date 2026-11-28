@@ -1003,7 +1003,7 @@
 <div class="app" id="app" style="display:none;">
   <aside class="sidebar">
     <div class="sidebar-head">
-      <div class="brand"><div class="brand-mark">T</div>Thread</div>
+      <div class="brand"><div class="brand-mark" id="brandLogo" title="Thread Channel" style="cursor:pointer;">T</div>Thread</div>
       <div class="account-switcher" id="accountSwitcher">
         <button class="me-badge" id="meBadge" title="Account"></button>
         <div class="account-menu" id="accountMenu">
@@ -1817,7 +1817,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v48 · 28 Nov 2026';
+  const APP_VERSION = 'v50 · 28 Nov 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -2446,10 +2446,11 @@
   function channelRow(){
     const av = document.createElement('div');
     av.className = 'avatar';
-    av.style.cssText = 'background:linear-gradient(135deg,var(--amber),#c97f1f);color:#1a1300;font-weight:700;display:flex;align-items:center;justify-content:center;';
+    av.style.cssText = 'width:56px;height:56px;min-width:56px;border-radius:50%;background:linear-gradient(135deg,var(--amber),#c97f1f);color:#1a1300;font-weight:700;font-size:24px;display:flex;align-items:center;justify-content:center;';
     av.textContent = 'T';
     return tvRow(av, 'Thread Channel', 'Official updates', openChannelView);
   }
+  document.getElementById('brandLogo').addEventListener('click', openChannelView);
   function channelCard(p){
     const card = document.createElement('div');
     card.className = 'cv-card';
@@ -2466,6 +2467,18 @@
   }
   function renderChannelFeed(){
     cvFeed.innerHTML = '';
+    // Big square channel logo at the top of the feed
+    const hero = document.createElement('div');
+    hero.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 0 10px;';
+    const logo = document.createElement('div');
+    logo.textContent = 'T';
+    logo.style.cssText = 'width:120px;height:120px;border-radius:26px;background:linear-gradient(135deg,var(--amber),#c97f1f);color:#1a1300;font-family:"Space Grotesk",Inter,sans-serif;font-size:58px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(0,0,0,.25);';
+    const name = document.createElement('div');
+    name.textContent = 'Thread Channel';
+    name.style.cssText = 'font-weight:700;font-size:17px;color:var(--ink);';
+    hero.appendChild(logo);
+    hero.appendChild(name);
+    cvFeed.appendChild(hero);
     if(!channelPosts.length){ cvFeed.appendChild(tvEmpty('No updates yet.')); return; }
     channelPosts.forEach(p => cvFeed.appendChild(channelCard(p)));
   }
