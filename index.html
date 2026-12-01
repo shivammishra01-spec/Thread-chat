@@ -1186,7 +1186,7 @@
       </div>
       <div class="composer" id="composerRow">
         <input type="file" id="photoInput" accept="image/*" multiple style="display:none;">
-        <input type="file" id="fileInput" accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,video/*,audio/*,application/*,text/*" style="display:none;">
+        <input type="file" id="fileInput" accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,video/*,audio/*,application/*,text/*" multiple style="display:none;">
         <button class="photo-btn" id="photoBtn" title="Send a photo" aria-label="Send a photo">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5-9 9"/></svg>
         </button>
@@ -1859,7 +1859,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v56 · 1 Dec 2026';
+  const APP_VERSION = 'v57 · 1 Dec 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -3589,6 +3589,7 @@
     const contactUid = currentChatUid;
     const photo = pendingPhoto;
     const extraPhotos = pendingPhotos.slice(1);
+    const extraFiles = pendingFiles.slice(1);
     const fileToSend = pendingFile;
     const replyId = replyingTo ? replyingTo.id : null;
     composerInput.value = '';
@@ -3599,6 +3600,7 @@
     autoGrow();
     updateSendState();
     extraPhotos.forEach(p => sendPhotoOnly(contactUid, chatId, p.dataUrl));
+    extraFiles.forEach(f => sendFileMessage(contactUid, chatId, f, '', null));
     if(fileToSend){ sendFileMessage(contactUid, chatId, fileToSend, val, replyId); return; }
     if(!photo && !val) return;
 
@@ -3787,6 +3789,7 @@
   const FILE_CHUNK = 600 * 1024;          // bytes per piece (becomes ~800 KB once encoded)
   const FILE_MAX = 100 * 1024 * 1024;     // 100 MB per file
   let pendingFile = null;
+  let pendingFiles = [];                  // all files picked at once; the first goes with the text, the rest as their own messages
   const fileCache = {};                   // messageId -> { blob, url } (kept for this session)
   const voiceAutoTried = {};
   const fileLoading = {};                 // messageId -> true while downloading
@@ -3820,24 +3823,29 @@
   }
   function clearPendingFile(){
     pendingFile = null;
+    pendingFiles = [];
     attachBar.style.display = 'none';
     fileInput.value = '';
   }
   document.getElementById('cancelAttachBtn').addEventListener('click', () => { clearPendingFile(); updateSendState(); });
   document.getElementById('attachBtn').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
-    const f = fileInput.files && fileInput.files[0];
-    if(!f) return;
-    if(f.size > FILE_MAX){
-      alert('This file is ' + fmtBytes(f.size) + '. The limit is 100 MB. Try a shorter video or a smaller file.');
-      fileInput.value = '';
-      return;
-    }
-    if(f.size === 0){ alert('That file is empty.'); fileInput.value = ''; return; }
+    const picked = Array.from(fileInput.files || []).slice(0, 20); // up to 20 files at once
+    fileInput.value = '';
+    if(!picked.length) return;
+    const valid = [];
+    picked.forEach(f => {
+      if(f.size > FILE_MAX){ alert(f.name + ' is ' + fmtBytes(f.size) + '. The limit is 100 MB, so it was skipped.'); return; }
+      if(f.size === 0){ alert(f.name + ' is empty, so it was skipped.'); return; }
+      valid.push(f);
+    });
+    if(!valid.length) return;
     clearPendingPhoto();
-    pendingFile = f;
-    attachName.textContent = f.name;
-    attachSize.textContent = fmtBytes(f.size);
+    pendingFiles = valid;
+    pendingFile = valid[0];
+    attachName.textContent = valid.length > 1 ? valid.length + ' files · ' + valid[0].name : valid[0].name;
+    const total = valid.reduce((sum, f) => sum + f.size, 0);
+    attachSize.textContent = fmtBytes(total);
     attachBar.style.display = 'flex';
     updateSendState();
   });
