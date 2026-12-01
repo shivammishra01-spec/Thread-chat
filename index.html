@@ -1185,7 +1185,7 @@
         </button>
       </div>
       <div class="composer" id="composerRow">
-        <input type="file" id="photoInput" accept="image/*" style="display:none;">
+        <input type="file" id="photoInput" accept="image/*" multiple style="display:none;">
         <input type="file" id="fileInput" accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,video/*,audio/*,application/*,text/*" style="display:none;">
         <button class="photo-btn" id="photoBtn" title="Send a photo" aria-label="Send a photo">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5-9 9"/></svg>
@@ -1859,7 +1859,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v55 · 1 Dec 2026';
+  const APP_VERSION = 'v56 · 1 Dec 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -3566,7 +3566,20 @@
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
-  let pendingPhoto = null; // { dataUrl, sizeLabel }
+  let pendingPhoto = null; // { dataUrl, sizeLabel } - the first photo, shown in the preview
+  let pendingPhotos = [];  // all photos picked at once; the first one goes with the text, the rest go as their own messages
+
+  // Sends one photo as its own encrypted message (used for the 2nd, 3rd... photos picked together)
+  function sendPhotoOnly(contactUid, chatId, dataUrl){
+    encryptForContact(contactUid, dataUrl).then(encImage => {
+      if(!encImage) return;
+      const payload = { senderId: myUid, createdAt: FieldValue.serverTimestamp(), encImage: encImage };
+      if(myPublicJwk && contactPubJwkCache[contactUid]){
+        payload.encKeys = { s: myPublicJwk, r: contactPubJwkCache[contactUid] };
+      }
+      return db.collection('chats').doc(chatId).collection('messages').add(payload);
+    }).catch(err => console.error('photo send failed', err));
+  }
 
   // ---- Sending a message (encrypts it first) ----
   function sendMessage(){
@@ -3575,6 +3588,7 @@
     const chatId = chatIdFor(myUid, currentChatUid);
     const contactUid = currentChatUid;
     const photo = pendingPhoto;
+    const extraPhotos = pendingPhotos.slice(1);
     const fileToSend = pendingFile;
     const replyId = replyingTo ? replyingTo.id : null;
     composerInput.value = '';
@@ -3584,7 +3598,9 @@
     clearPendingFile();
     autoGrow();
     updateSendState();
+    extraPhotos.forEach(p => sendPhotoOnly(contactUid, chatId, p.dataUrl));
     if(fileToSend){ sendFileMessage(contactUid, chatId, fileToSend, val, replyId); return; }
+    if(!photo && !val) return;
 
     Promise.all([
       encryptForContact(contactUid, val),
@@ -4042,6 +4058,7 @@
   // ---- Attaching and compressing a photo before sending ----
   function clearPendingPhoto(){
     pendingPhoto = null;
+    pendingPhotos = [];
     photoPreviewBar.style.display = 'none';
     photoPreviewImg.src = '';
     photoInput.value = '';
@@ -4050,26 +4067,35 @@
 
   photoBtn.addEventListener('click', () => photoInput.click());
 
-  photoInput.addEventListener('change', () => {
-    const file = photoInput.files && photoInput.files[0];
-    if(!file) return;
-    if(!file.type.startsWith('image/')){
-      alert('Please choose an image file.');
+  photoInput.addEventListener('change', async () => {
+    const files = Array.from(photoInput.files || []).slice(0, 20); // up to 20 photos at once
+    if(!files.length) return;
+    if(files.some(f => !f.type.startsWith('image/'))){
+      alert('Please choose only image files.');
       photoInput.value = '';
       return;
     }
-    compressImage(file).then(dataUrl => {
-      clearPendingFile();
-      pendingPhoto = { dataUrl, sizeLabel: Math.round(dataUrl.length / 1024) + ' KB' };
-      photoPreviewImg.src = dataUrl;
-      photoPreviewSize.textContent = pendingPhoto.sizeLabel;
-      photoPreviewBar.style.display = 'flex';
-      updateSendState();
-    }).catch(err => {
-      console.error('image compress failed', err);
+    const out = [];
+    for(const f of files){
+      try{
+        const dataUrl = await compressImage(f);
+        out.push({ dataUrl, sizeLabel: Math.round(dataUrl.length / 1024) + ' KB' });
+      }catch(err){
+        console.error('image compress failed', err);
+      }
+    }
+    photoInput.value = '';
+    if(!out.length){
       alert("Couldn't process that image — try a different one.");
-      photoInput.value = '';
-    });
+      return;
+    }
+    clearPendingFile();
+    pendingPhotos = out;
+    pendingPhoto = out[0];
+    photoPreviewImg.src = pendingPhoto.dataUrl;
+    photoPreviewSize.textContent = out.length > 1 ? out.length + ' photos · ' + pendingPhoto.sizeLabel : pendingPhoto.sizeLabel;
+    photoPreviewBar.style.display = 'flex';
+    updateSendState();
   });
 
   function compressImage(file){
