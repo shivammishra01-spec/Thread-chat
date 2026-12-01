@@ -1859,7 +1859,7 @@
   signOutBtn.addEventListener('click', () => auth.signOut());
 
   // ---- App version + manual refresh (clears the app's cached files only; login and chat keys stay) ----
-  const APP_VERSION = 'v53 · 28 Nov 2026';
+  const APP_VERSION = 'v55 · 1 Dec 2026';
   document.getElementById('appVersion').textContent = 'Thread ' + APP_VERSION;
   document.getElementById('refreshAppBtn').addEventListener('click', () => {
     const btn = document.getElementById('refreshAppBtn');
@@ -3769,7 +3769,7 @@
   // message, so Firestore's 1 MB-per-document limit is never hit.
   // ==============================================================
   const FILE_CHUNK = 600 * 1024;          // bytes per piece (becomes ~800 KB once encoded)
-  const FILE_MAX = 10 * 1024 * 1024;      // 10 MB per file
+  const FILE_MAX = 100 * 1024 * 1024;     // 100 MB per file
   let pendingFile = null;
   const fileCache = {};                   // messageId -> { blob, url } (kept for this session)
   const voiceAutoTried = {};
@@ -3813,7 +3813,7 @@
     const f = fileInput.files && fileInput.files[0];
     if(!f) return;
     if(f.size > FILE_MAX){
-      alert('This file is ' + fmtBytes(f.size) + '. The limit is 10 MB. Try a shorter video or a smaller file.');
+      alert('This file is ' + fmtBytes(f.size) + '. The limit is 100 MB. Try a shorter video or a smaller file.');
       fileInput.value = '';
       return;
     }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'thread-cache-v53';
+const CACHE_NAME = 'thread-cache-v55';
 const PRECACHE_URLS = [
   './index.html',
   './manifest.json',
